@@ -5,10 +5,14 @@ import uuid
 import json
 from datetime import datetime
 
-from src.database import get_db, init_db, DocumentVersion, TreeNode, Selection, SelectionNode, TestGeneration, TestCase, TestCaseTrace
+from src.database import get_db, init_db, SessionLocal, DocumentVersion, TreeNode, Selection, SelectionNode, TestGeneration, TestCase, TestCaseTrace
 from src.schemas import NodeResponse, NodeDetailResponse, DiffResponse, SelectionCreate, SelectionResponse, TestCaseResponse, TestGenerationResponse
 from src.versioning import get_node_change_status, generate_diff_summary
 from src.generator import generate_qa_test_cases
+from src.parser import ingest_document_version
+import logging
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="CardioTrack CT-200 Backend API",
@@ -20,6 +24,20 @@ app = FastAPI(
 def on_startup():
     # Make sure tables exist
     init_db()
+    
+    # Auto-ingest manuals on startup if db is empty (essential for Render free tier ephemeral disk)
+    db = SessionLocal()
+    try:
+        count = db.query(TreeNode).count()
+        if count == 0:
+            logger.info("Database is empty. Auto-ingesting CT-200 manuals...")
+            ingest_document_version(db, "data/ct200_manual.pdf", "v1")
+            ingest_document_version(db, "data/ct200_manual_v2.pdf", "v2")
+            logger.info("Auto-ingestion complete.")
+    except Exception as e:
+        logger.error(f"Error during startup auto-ingestion: {e}")
+    finally:
+        db.close()
 
 def get_latest_version(db: Session) -> str:
     latest = db.query(DocumentVersion).order_by(DocumentVersion.created_at.desc()).first()
