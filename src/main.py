@@ -91,7 +91,7 @@ def get_node_by_id(logical_id: str, version: Optional[str] = None, db: Session =
         body_text=node.body_text,
         parent_logical_id=node.parent_logical_id,
         content_hash=node.content_hash,
-        children=[NodeResponse.from_orm(c) for c in children]
+        children=[NodeResponse.model_validate(c) for c in children]
     )
     return node_detail
 
