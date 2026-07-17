@@ -56,3 +56,20 @@ This document explains the technical architecture, design decisions, and tradeof
   2. We query the active version of that node in the database (e.g., `v2`).
   3. If they don't match, we mark the test case as `is_stale: True`.
   4. We generate a unified text diff comparing the node's generation-time text to its current text, showing the tester exactly what changed (e.g., "Battery cycles revised from 300 to 250").
+
+---
+
+## 6. Decision Log (Required Questions)
+
+### Q1: What's the one part of this system most likely to silently give wrong results without erroring? How would you catch it?
+- **Answer**: The text-wrapping normalization heuristic in the PDF parser. Because PDF text extraction returns flat lines of character positions, if a line wraps inside a table grid cell or a bullet list, the parser might mistakenly merge columns or break list groupings into continuous sentences. The parser will complete with exit code `0` and construct a tree with correct syntax, but the underlying text and its computed `content_hash` will be wrong.
+- **How to catch**: We would catch this by setting up automated length validation metrics (comparing parsed character ranges to standard baselines) or using visual layout bounding-box overlap validation during regression tests.
+
+### Q2: Where did you choose simplicity over correctness because of time, and what would break first if this went to production as-is?
+- **Answer**: Using the section path number (e.g. `3.4`) as the logical ID matching mechanism.
+- **What would break**: If a section is inserted in the middle of a document in a new revision (e.g., a new section `3.3` is inserted, shifting the old `3.3` to `3.4` and `3.4` to `3.5`), the system will mismatch the sections. The old `3.4` (Auto Shutoff) will match the new `3.4` (Result Display), causing a false-positive staleness alert for Auto Shutoff and failing to match it to its new path `3.5`. This would break for any document revisions containing section additions, deletions, or structural splits.
+
+### Q3: Name one input (to your parser, your versioning matcher, or your LLM call) that you did not handle, and what your system does when it sees it.
+- **Answer**: Non-textual graphical layout components (such as alarm flowcharts, circuit diagrams, or warning icon images).
+- **System behavior**: Our parser uses `pypdf`'s text extractor, which returns empty text for graphic image streams. When the parser encounters an image or diagram, it completely ignores it. The system saves the nodes as if the image content does not exist, silently excluding crucial engineering safety flowcharts from LLM generation context.
+
